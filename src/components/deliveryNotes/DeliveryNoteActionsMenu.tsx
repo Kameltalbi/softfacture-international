@@ -1,0 +1,295 @@
+
+import React, { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Badge } from '@/components/ui/badge';
+import { 
+  MoreHorizontal, 
+  Eye, 
+  Printer, 
+  Mail, 
+  Edit, 
+  Copy, 
+  ArrowRight, 
+  Trash,
+  CheckCircle,
+  Package
+} from 'lucide-react';
+import { PDFDownloadLink } from '@react-pdf/renderer';
+import { EmailModal } from '@/components/modals/EmailModal';
+import { DeliveryNotePDF } from '@/components/pdf/deliveryNotes/DeliveryNotePDF';
+import { useAuth } from '@/hooks/useAuth';
+import { DeliveryNoteFromDB } from '@/types/deliveryNote';
+import { useDeliveryNotes } from '@/hooks/useDeliveryNotes';
+import { useCurrency } from '@/contexts/CurrencyContext';
+import { useSettings } from '@/hooks/useSettings';
+import { toast } from 'sonner';
+
+interface DeliveryNoteActionsMenuProps {
+  deliveryNote: DeliveryNoteFromDB;
+  onEdit: () => void;
+  onDelete: () => void;
+}
+
+const statusLabels = {
+  pending: { label: 'En attente', variant: 'secondary' as const },
+  sent: { label: 'Envoyé', variant: 'default' as const },
+  delivered: { label: 'Livré', variant: 'default' as const },
+  signed: { label: 'Signé', variant: 'default' as const }
+};
+
+export function DeliveryNoteActionsMenu({
+  deliveryNote,
+  onEdit,
+  onDelete
+}: DeliveryNoteActionsMenuProps) {
+  const { user, organization } = useAuth();
+  const { currency } = useCurrency();
+  const { globalSettings } = useSettings();
+  const { createDeliveryNote, updateDeliveryNote } = useDeliveryNotes();
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [isDuplicating, setIsDuplicating] = useState(false);
+
+  const canEdit = deliveryNote.status === 'pending';
+  const canValidate = deliveryNote.status === 'pending';
+  const canMarkAsDelivered = deliveryNote.status === 'sent';
+  const canConvertToInvoice = deliveryNote.status === 'delivered' || deliveryNote.status === 'signed';
+
+  const handleDelete = () => {
+    onDelete();
+    setShowDeleteDialog(false);
+  };
+
+  const handleEmailSent = (emailData: any) => {
+    process.env.NODE_ENV !== "production" && console.log('Email sent:', emailData);
+    setShowEmailModal(false);
+  };
+
+  const handleValidate = async () => {
+    try {
+      // Valider le bon de livraison en changeant son statut de "pending" à "sent"
+      const result = await updateDeliveryNote(deliveryNote.id, { status: 'sent' });
+      
+      if (result?.error) {
+        toast.error('Erreur: ' + result.error);
+        return;
+      }
+      
+      toast.success('Bon de livraison validé avec succès');
+    } catch (error) {
+      process.env.NODE_ENV !== "production" && console.error('Error validating delivery note:', error);
+      toast.error('Erreur lors de la validation du bon de livraison');
+    }
+  };
+
+  const handleView = () => {
+    // Ouvrir le modal d'édition en lecture seule ou naviguer vers une page de détails
+    process.env.NODE_ENV !== "production" && console.log('View delivery note:', deliveryNote.id);
+    toast.info('Fonctionnalité de visualisation en cours de développement');
+  };
+
+  const handleDuplicate = async () => {
+    if (isDuplicating) return;
+    
+    try {
+      setIsDuplicating(true);
+      
+      // Create duplicate data
+      const duplicateData = {
+        date: new Date().toISOString().split('T')[0], // Today's date
+        client: deliveryNote.clients ? { 
+          id: deliveryNote.client_id,
+          name: deliveryNote.clients.name 
+        } : null,
+        expectedDeliveryDate: deliveryNote.expected_delivery_date,
+        deliveryAddress: deliveryNote.delivery_address,
+        notes: deliveryNote.notes,
+        items: (deliveryNote.delivery_note_items || []).map(item => ({
+          description: item.description,
+          quantity: item.quantity,
+          deliveredQuantity: 0, // Reset delivered quantity for duplicate
+          status: 'pending' // Reset status to pending
+        }))
+      };
+
+      const result = await createDeliveryNote(duplicateData);
+      
+      if (result.error) {
+        toast.error('Erreur lors de la duplication du bon de livraison: ' + result.error);
+      } else {
+        toast.success('Bon de livraison dupliqué avec succès');
+      }
+    } catch (error) {
+      process.env.NODE_ENV !== "production" && console.error('Error duplicating delivery note:', error);
+      toast.error('Erreur lors de la duplication du bon de livraison');
+    } finally {
+      setIsDuplicating(false);
+    }
+  };
+
+  const handleMarkAsDelivered = async () => {
+    try {
+      await updateDeliveryNote(deliveryNote.id, { status: 'delivered' });
+      toast.success('Bon de livraison marqué comme livré');
+    } catch (error) {
+      process.env.NODE_ENV !== "production" && console.error('Error marking as delivered:', error);
+      toast.error('Erreur lors de la mise à jour du statut');
+    }
+  };
+
+  const handleConvertToInvoice = () => {
+    // Cette fonctionnalité nécessiterait l'intégration avec le système de factures
+    process.env.NODE_ENV !== "production" && console.log('Convert to invoice:', deliveryNote.id);
+    toast.info('Conversion en facture en cours de développement');
+  };
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+            <MoreHorizontal size={16} />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56 bg-background border shadow-md z-50">
+          {canValidate && (
+            <DropdownMenuItem onClick={handleValidate} className="text-green-600">
+              <CheckCircle size={16} className="mr-2" />
+              Valider le bon de livraison
+            </DropdownMenuItem>
+          )}
+
+          <DropdownMenuItem asChild>
+              <PDFDownloadLink
+              document={
+                <DeliveryNotePDF
+                  deliveryData={{
+                    number: deliveryNote.delivery_number,
+                    date: deliveryNote.date,
+                    notes: deliveryNote.notes
+                  }}
+                  lineItems={(deliveryNote.delivery_note_items || []).map(item => ({
+                    ...item,
+                    unit_price: parseFloat(item.unit_price?.toString() || '0'),
+                    tax_rate: parseFloat(item.tax_rate?.toString() || '20')
+                  }))}
+                  client={deliveryNote.clients}
+                  company={organization}
+                  settings={globalSettings}
+                  currency={currency}
+                />
+              }
+              fileName={`bon-livraison-${deliveryNote.delivery_number}.pdf`}
+              className="flex items-center w-full px-2 py-1.5 text-sm cursor-pointer hover:bg-accent"
+            >
+              {({ loading }) => (
+                <>
+                  <Printer size={16} className="mr-2" />
+                  {loading ? 'Génération...' : 'Télécharger PDF'}
+                </>
+              )}
+            </PDFDownloadLink>
+          </DropdownMenuItem>
+
+          <DropdownMenuItem onClick={() => setShowEmailModal(true)}>
+            <Mail size={16} className="mr-2" />
+            Envoyer par email
+          </DropdownMenuItem>
+
+          <DropdownMenuItem onClick={handleView}>
+            <Eye size={16} className="mr-2" />
+            Voir les détails
+          </DropdownMenuItem>
+
+          <DropdownMenuSeparator />
+
+          <DropdownMenuItem onClick={onEdit} disabled={!canEdit}>
+            <Edit size={16} className="mr-2" />
+            Modifier
+          </DropdownMenuItem>
+
+          <DropdownMenuItem onClick={handleDuplicate} disabled={isDuplicating}>
+            <Copy size={16} className="mr-2" />
+            {isDuplicating ? 'Duplication...' : 'Dupliquer'}
+          </DropdownMenuItem>
+
+          {canMarkAsDelivered && (
+            <DropdownMenuItem onClick={handleMarkAsDelivered} className="text-primary">
+              <Package size={16} className="mr-2" />
+              Marquer comme livré
+            </DropdownMenuItem>
+          )}
+
+          {canConvertToInvoice && (
+            <DropdownMenuItem onClick={handleConvertToInvoice} className="text-primary">
+              <ArrowRight size={16} className="mr-2" />
+              Convertir en facture
+            </DropdownMenuItem>
+          )}
+
+          <DropdownMenuSeparator />
+
+          <DropdownMenuItem 
+            onClick={() => setShowDeleteDialog(true)}
+            className="text-destructive focus:text-destructive"
+          >
+            <Trash size={16} className="mr-2" />
+            Supprimer
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Supprimer le bon de livraison</AlertDialogTitle>
+            <AlertDialogDescription>
+              Êtes-vous sûr de vouloir supprimer le bon de livraison {deliveryNote.delivery_number} ?
+              Cette action est irréversible.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Annuler</AlertDialogCancel>
+            <AlertDialogAction 
+              onClick={handleDelete}
+              className="bg-destructive hover:bg-destructive/90"
+            >
+              Supprimer
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Email Modal */}
+      <EmailModal
+        open={showEmailModal}
+        onClose={() => setShowEmailModal(false)}
+        document={{
+          id: deliveryNote.id,
+          number: deliveryNote.delivery_number,
+          client: deliveryNote.clients?.name || 'N/A',
+          type: 'Bon de livraison'
+        }}
+        onSend={handleEmailSent}
+      />
+    </>
+  );
+}

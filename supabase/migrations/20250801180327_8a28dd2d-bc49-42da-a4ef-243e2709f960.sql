@@ -1,0 +1,1 @@
+SELECT delete_all_organization_invoices(get_user_organization_id());

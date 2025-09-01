@@ -1,0 +1,1 @@
+UPDATE invoices SET date = '2025-01-10' WHERE invoice_number = 'F2025-0003';

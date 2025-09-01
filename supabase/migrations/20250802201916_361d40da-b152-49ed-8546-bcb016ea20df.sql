@@ -1,0 +1,1 @@
+SELECT correct_invoice_date('F2025-0003', '2025-01-10');

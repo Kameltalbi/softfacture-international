@@ -1,0 +1,119 @@
+
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Download, FileText } from 'lucide-react';
+import { useCurrency } from '@/contexts/CurrencyContext';
+import { useClientRevenueReport } from '@/hooks/useReports';
+import { useReportExport } from '@/hooks/useReportExport';
+
+interface ClientRevenueReportProps {
+  period: {
+    start?: Date;
+    end?: Date;
+  };
+}
+
+export function ClientRevenueReport({ period }: ClientRevenueReportProps) {
+  const { currency } = useCurrency();
+  const { data: clients = [], isLoading } = useClientRevenueReport(period);
+  const { exportToCSV, exportToPDF } = useReportExport();
+
+  const formatCurrency = (amount: number) => {
+    return `${amount.toLocaleString(undefined, { 
+      minimumFractionDigits: currency.decimal_places, 
+      maximumFractionDigits: currency.decimal_places 
+    })} ${currency.symbol}`;
+  };
+
+  const handlePDFExport = () => {
+    if (!clients?.length) return;
+    const data = clients.map(client => ({
+      'Client': client.name,
+      'Nb Factures': client.invoiceCount,
+      'Montant Total': formatCurrency(client.totalAmount),
+      'Payé': formatCurrency(client.paidAmount),
+      'Dû': formatCurrency(client.dueAmount),
+      'Statut': client.dueAmount === 0 ? 'À jour' : 'En attente'
+    }));
+    exportToPDF('CA par Client', data);
+  };
+
+  const handleCSVExport = () => {
+    if (!clients?.length) return;
+    const data = clients.map(client => ({
+      client: client.name,
+      nb_factures: client.invoiceCount,
+      montant_total: client.totalAmount,
+      paye: client.paidAmount,
+      du: client.dueAmount,
+      statut: client.dueAmount === 0 ? 'À jour' : 'En attente'
+    }));
+    exportToCSV(data, 'ca-par-client');
+  };
+
+  if (isLoading) {
+    return <div className="text-center py-8">Chargement des données...</div>;
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end gap-2 mb-4">
+        <Button variant="outline" size="sm" className="gap-2" onClick={handlePDFExport}>
+          <FileText className="h-4 w-4" />
+          PDF
+        </Button>
+        <Button variant="outline" size="sm" className="gap-2" onClick={handleCSVExport}>
+          <Download className="h-4 w-4" />
+          CSV
+        </Button>
+      </div>
+      <div className="rounded-md border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Client</TableHead>
+              <TableHead className="text-right">Nb Factures</TableHead>
+              <TableHead className="text-right">Montant Total</TableHead>
+              <TableHead className="text-right">Payé</TableHead>
+              <TableHead className="text-right">Dû</TableHead>
+              <TableHead>Statut</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {clients.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={6} className="text-center text-muted-foreground py-8">
+                  Aucune donnée disponible pour cette période
+                </TableCell>
+              </TableRow>
+            ) : (
+              clients.map((client, index) => (
+                <TableRow key={index}>
+                  <TableCell className="font-medium">{client.name}</TableCell>
+                  <TableCell className="text-right">{client.invoiceCount}</TableCell>
+                  <TableCell className="text-right font-medium">{formatCurrency(client.totalAmount)}</TableCell>
+                  <TableCell className="text-right">{formatCurrency(client.paidAmount)}</TableCell>
+                  <TableCell className="text-right">{formatCurrency(client.dueAmount)}</TableCell>
+                  <TableCell>
+                    {client.dueAmount === 0 ? (
+                      <Badge variant="secondary" className="bg-green-100 text-green-800">À jour</Badge>
+                    ) : (
+                      <Badge variant="secondary" className="bg-orange-100 text-orange-800">En attente</Badge>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </div>
+      {clients.length > 0 && (
+        <div className="text-sm text-muted-foreground">
+          Total facturé : {formatCurrency(clients.reduce((sum, client) => sum + client.totalAmount, 0))} •
+          Total dû : {formatCurrency(clients.reduce((sum, client) => sum + client.dueAmount, 0))}
+        </div>
+      )}
+    </div>
+  );
+}
